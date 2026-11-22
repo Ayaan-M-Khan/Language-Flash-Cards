@@ -69,6 +69,7 @@ export function useStudySession(
   const statsRef = useRef<StudySessionStats>(stats);
   const optionsRef = useRef<UseStudySessionOptions>(normalizedOptions);
   const initialCardsRef = useRef<Flashcard[]>(initialCards);
+  const removedCardIdsRef = useRef<Set<string>>(new Set());
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -144,6 +145,7 @@ export function useStudySession(
       let cardsToUse = candidateCards;
       let nextTotal = candidateCards.length;
       let nextStats = createInitialStats();
+      let didRestoreSaved = false;
 
       if (options?.skipRestore) {
         clearPersistedStudySession(activePersistKey);
@@ -154,7 +156,32 @@ export function useStudySession(
           cardsToUse = restored.queueCards;
           nextTotal = restored.totalSessionCards;
           nextStats = restored.stats;
+          didRestoreSaved = true;
         }
+      }
+
+      removedCardIdsRef.current.clear();
+
+      // If hydration settled with the exact same card sequence and no saved override,
+      // preserve the user's current flip state instead of jarring them mid-interaction.
+      const existingItems = queueItemsRef.current;
+      const sameSequence =
+        !options?.skipRestore &&
+        !didRestoreSaved &&
+        existingItems.length === cardsToUse.length &&
+        existingItems.length > 0 &&
+        existingItems.every((item, idx) => item.card.id === cardsToUse[idx].id);
+
+      if (sameSequence) {
+        const updatedExisting = existingItems.map((item, idx) => ({
+          ...item,
+          card: cardsToUse[idx],
+        }));
+        queueItemsRef.current = updatedExisting;
+        totalCardsRef.current = nextTotal;
+        setTotalSessionCards(nextTotal);
+        setQueueItems(updatedExisting);
+        return;
       }
 
       const freshItems = allocateQueueItems(cardsToUse);
@@ -200,21 +227,50 @@ export function useStudySession(
       return;
     }
 
-    // Keep existing queue items synchronized with edits/cloud snapshots WITHOUT resetting progress
-    if (queueItemsRef.current.length > 0 && initialCards.length > 0) {
+    // Keep existing queue items synchronized with edits, Undo restorations, and cloud snapshots WITHOUT resetting progress
+    if (initialCards.length > 0) {
       const latestMap = new Map(initialCards.map((c) => [c.id, c]));
-      let didUpdateAnyCard = false;
-      const refreshedItems = queueItemsRef.current.map((item) => {
-        const fresh = latestMap.get(item.card.id);
-        if (fresh && fresh !== item.card) {
-          didUpdateAnyCard = true;
-          return { ...item, card: fresh };
+      const existingIdSet = new Set(queueItemsRef.current.map((item) => item.card.id));
+
+      // Re-insert any card that was recently deleted and restored via Undo right back to the head of the queue
+      const restoredCards: Flashcard[] = [];
+      if (removedCardIdsRef.current.size > 0) {
+        for (const card of initialCards) {
+          if (removedCardIdsRef.current.has(card.id) && !existingIdSet.has(card.id)) {
+            restoredCards.push(card);
+            removedCardIdsRef.current.delete(card.id);
+          }
         }
-        return item;
-      });
-      if (didUpdateAnyCard) {
-        queueItemsRef.current = refreshedItems;
-        setQueueItems(refreshedItems);
+      }
+
+      if (restoredCards.length > 0) {
+        const restoredItems = allocateQueueItems(restoredCards);
+        const nextItems = [...restoredItems, ...queueItemsRef.current];
+        const nextTotal = totalCardsRef.current + restoredItems.length;
+        queueItemsRef.current = nextItems;
+        totalCardsRef.current = nextTotal;
+        flippedStepIdRef.current = null;
+        persistSnapshot(nextItems, nextTotal, statsRef.current);
+        setFlippedStepId(null);
+        setTotalSessionCards(nextTotal);
+        setQueueItems(nextItems);
+        return;
+      }
+
+      if (queueItemsRef.current.length > 0) {
+        let didUpdateAnyCard = false;
+        const refreshedItems = queueItemsRef.current.map((item) => {
+          const fresh = latestMap.get(item.card.id);
+          if (fresh && fresh !== item.card) {
+            didUpdateAnyCard = true;
+            return { ...item, card: fresh };
+          }
+          return item;
+        });
+        if (didUpdateAnyCard) {
+          queueItemsRef.current = refreshedItems;
+          setQueueItems(refreshedItems);
+        }
       }
     }
   }, [
@@ -223,6 +279,8 @@ export function useStudySession(
     normalizedOptions.sessionKey,
     initialCards,
     restartSession,
+    allocateQueueItems,
+    persistSnapshot,
   ]);
 
   const setIsFlipped = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
@@ -495,6 +553,7 @@ export function useStudySession(
   // Removes a deleted card cleanly from the active study queue
   const removeCardFromSession = useCallback(
     (cardId: string) => {
+      removedCardIdsRef.current.add(cardId);
       initialCardsRef.current = initialCardsRef.current.filter((c) => c.id !== cardId);
       const prevHead = queueItemsRef.current[0];
       const nextItems = queueItemsRef.current.filter((item) => item.card.id !== cardId);

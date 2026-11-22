@@ -38,7 +38,7 @@ export const TableImporter: React.FC<TableImporterProps> = ({
     deckId: string;
     cardCount: number;
     deckTitle: string;
-    isFallback?: boolean;
+    engine: 'instant' | 'ai' | 'fallback';
   } | null>(null);
   const [studyDirection, setStudyDirection] = useState<CardDirection>('target-first');
 
@@ -108,7 +108,7 @@ export const TableImporter: React.FC<TableImporterProps> = ({
   };
 
   // 1. INSTANT LOCAL GENERATION (Zero network delay, instant SM-2 optimal schedules)
-  const handleGenerateInstant = () => {
+  const handleGenerateInstant = (engine: 'instant' | 'fallback' = 'instant') => {
     playHapticFeedback('rating');
     const validRows = editableRows.filter((r) => r.english.trim() && r.targetWord.trim());
     if (validRows.length === 0) {
@@ -165,6 +165,7 @@ export const TableImporter: React.FC<TableImporterProps> = ({
       deckId: newDeckId,
       cardCount: newCards.length,
       deckTitle: newDeck.title,
+      engine,
     });
   };
 
@@ -174,6 +175,12 @@ export const TableImporter: React.FC<TableImporterProps> = ({
     const validRows = editableRows.filter((r) => r.english.trim() && r.targetWord.trim());
     if (validRows.length === 0) {
       setErrorMessage('Please add at least one row with an English word and a target language word.');
+      return;
+    }
+    if (validRows.length > 200) {
+      setErrorMessage(
+        'AI Enrich supports up to 200 cards at once. Use Create Deck for instant import of larger tables.'
+      );
       return;
     }
 
@@ -279,18 +286,22 @@ export const TableImporter: React.FC<TableImporterProps> = ({
         deckId: newDeckId,
         cardCount: newCards.length,
         deckTitle: newDeck.title,
-        isFallback: hasAnyFallback,
+        engine: hasAnyFallback ? 'fallback' : 'ai',
       });
     } catch (err: unknown) {
       console.warn('AI smart enrich failed, falling back to local generator', err);
-      // Seamlessly fallback so user is never blocked and retains all 81 cards
-      handleGenerateInstant();
+      // Seamlessly fallback so user is never blocked and retains all cards
+      handleGenerateInstant('fallback');
     } finally {
       setIsAiLoading(false);
     }
   };
 
-  const handleGenerateWithAi = handleAIGenerate;
+  // Count only rows that have both an English and target word filled in
+  const validRowCount = useMemo(
+    () => editableRows.filter((r) => r.english.trim() && r.targetWord.trim()).length,
+    [editableRows]
+  );
 
   // Section categories for filtering
   const sectionCategories = useMemo(() => {
@@ -363,7 +374,7 @@ export const TableImporter: React.FC<TableImporterProps> = ({
               </h3>
               <p className="text-xs text-emerald-700 dark:text-emerald-300">
                 Created <span className="font-mono">{successInfo.cardCount}</span> flashcards with SM-2 schedules
-                {successInfo.isFallback ? ' · Instant Engine' : ' · AI Enriched'}
+                {successInfo.engine === 'ai' ? ' · AI Enriched' : ' · Instant Engine'}
               </p>
             </div>
           </div>
@@ -534,22 +545,22 @@ export const TableImporter: React.FC<TableImporterProps> = ({
               <button
                 id="generate-instant-deck-btn"
                 type="button"
-                disabled={editableRows.length === 0}
-                onClick={handleGenerateInstant}
+                disabled={validRowCount === 0}
+                onClick={() => handleGenerateInstant('instant')}
                 className="flex-1 h-10 px-3.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-white text-white dark:text-zinc-950 font-medium text-xs transition-all flex items-center justify-center gap-1.5 shadow-2xs active:scale-[0.98] cursor-pointer disabled:opacity-50 tabular-nums"
                 title="Instantly generate deck with all detected words, pronunciations, and notes"
               >
                 <Zap className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600 fill-current shrink-0" />
-                <span>Create Deck ({editableRows.length})</span>
+                <span>Create Deck ({validRowCount})</span>
               </button>
 
               <button
                 id="generate-ai-smart-deck-btn"
                 type="button"
-                disabled={isAiLoading || editableRows.length === 0}
+                disabled={isAiLoading || validRowCount === 0}
                 onClick={handleAIGenerate}
                 className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] cursor-pointer whitespace-nowrap"
-                title="Enrich all cards with AI generated example sentences, mnemonics, and phonetics"
+                title="Enrich up to 200 cards with AI generated example sentences, mnemonics, and phonetics"
               >
                 {isAiLoading ? (
                   <>

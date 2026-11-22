@@ -192,7 +192,7 @@ export const ScheduleInspector: React.FC<ScheduleInspectorProps> = ({
 
         {/* Unified Hairline-Divided Review Horizon */}
         <div className="xl:col-span-7 bg-white dark:bg-[#111114] rounded-2xl p-5 border border-zinc-200/80 dark:border-white/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.03),0_10px_28px_-18px_rgba(15,23,42,0.07)] flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center justify-between gap-2 mb-3">
             <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               Upcoming Review Horizon
             </h3>
@@ -201,7 +201,61 @@ export const ScheduleInspector: React.FC<ScheduleInspectorProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-zinc-100 dark:divide-white/[0.06] border-t border-zinc-100 dark:border-white/[0.06] pt-3.5">
+          {/* Proportional Horizon Bar */}
+          {(() => {
+            const horizonTotal = Math.max(
+              1,
+              timeline.today.length +
+                timeline.tomorrow.length +
+                timeline.upcoming2to4.length +
+                timeline.nextWeek.length +
+                timeline.longTerm.length
+            );
+            return (
+              <div
+                className="h-1.5 w-full rounded-full bg-zinc-100 dark:bg-white/[0.06] flex overflow-hidden mb-4"
+                aria-hidden="true"
+              >
+                {timeline.today.length > 0 && (
+                  <div
+                    style={{ width: `${(timeline.today.length / horizonTotal) * 100}%` }}
+                    className="bg-rose-500"
+                    title={`Due Today: ${timeline.today.length}`}
+                  />
+                )}
+                {timeline.tomorrow.length > 0 && (
+                  <div
+                    style={{ width: `${(timeline.tomorrow.length / horizonTotal) * 100}%` }}
+                    className="bg-amber-500"
+                    title={`Tomorrow: ${timeline.tomorrow.length}`}
+                  />
+                )}
+                {timeline.upcoming2to4.length > 0 && (
+                  <div
+                    style={{ width: `${(timeline.upcoming2to4.length / horizonTotal) * 100}%` }}
+                    className="bg-blue-600"
+                    title={`2–4 Days: ${timeline.upcoming2to4.length}`}
+                  />
+                )}
+                {timeline.nextWeek.length > 0 && (
+                  <div
+                    style={{ width: `${(timeline.nextWeek.length / horizonTotal) * 100}%` }}
+                    className="bg-zinc-400 dark:bg-zinc-500"
+                    title={`Next Week: ${timeline.nextWeek.length}`}
+                  />
+                )}
+                {timeline.longTerm.length > 0 && (
+                  <div
+                    style={{ width: `${(timeline.longTerm.length / horizonTotal) * 100}%` }}
+                    className="bg-emerald-500"
+                    title={`Long Term: ${timeline.longTerm.length}`}
+                  />
+                )}
+              </div>
+            );
+          })()}
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-zinc-100 dark:divide-white/[0.06] pt-1">
             <div className="py-2 sm:py-0 sm:pr-4">
               <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">
                 Due Today

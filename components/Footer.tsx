@@ -26,12 +26,8 @@ export const Footer: React.FC<FooterProps> = ({
           <span className="font-medium text-zinc-700 dark:text-zinc-300">
             Language Flashcards
           </span>
-          <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
-          <span>
-            Created by <strong className="font-medium text-zinc-700 dark:text-zinc-300">Ayaan Khan</strong>
-          </span>
-          <span className="hidden sm:inline text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
-          <span className="hidden sm:inline text-zinc-400 dark:text-zinc-500 font-mono text-[11px]">
+          <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
+          <span className="text-zinc-400 dark:text-zinc-500 font-mono text-[11px]">
             © {currentYear}
           </span>
         </div>

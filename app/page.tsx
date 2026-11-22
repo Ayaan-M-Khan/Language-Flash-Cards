@@ -6,17 +6,38 @@ import { Navbar, ActiveTab } from '@/components/Navbar';
 import { CardStudyView } from '@/components/CardStudyView';
 import { Footer } from '@/components/Footer';
 
+const TabLoadingFallback = () => (
+  <div
+    className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse"
+    aria-busy="true"
+    aria-label="Loading view"
+  >
+    <div className="flex items-center justify-between gap-4">
+      <div className="space-y-2">
+        <div className="h-7 w-40 rounded-lg bg-zinc-200/80 dark:bg-white/[0.06]" />
+        <div className="h-3.5 w-64 rounded-md bg-zinc-200/60 dark:bg-white/[0.04]" />
+      </div>
+      <div className="h-9 w-28 rounded-xl bg-zinc-200/70 dark:bg-white/[0.05]" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="h-44 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/70 dark:border-white/[0.06]" />
+      <div className="h-44 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/70 dark:border-white/[0.06]" />
+      <div className="h-44 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/70 dark:border-white/[0.06]" />
+    </div>
+  </div>
+);
+
 const TableImporter = dynamic(
   () => import('@/components/TableImporter').then((mod) => mod.TableImporter),
-  { ssr: false }
+  { ssr: false, loading: () => <TabLoadingFallback /> }
 );
 const DecksView = dynamic(
   () => import('@/components/DecksView').then((mod) => mod.DecksView),
-  { ssr: false }
+  { ssr: false, loading: () => <TabLoadingFallback /> }
 );
 const ScheduleInspector = dynamic(
   () => import('@/components/ScheduleInspector').then((mod) => mod.ScheduleInspector),
-  { ssr: false }
+  { ssr: false, loading: () => <TabLoadingFallback /> }
 );
 const DeckDetailModal = dynamic(
   () => import('@/components/DeckDetailModal').then((mod) => mod.DeckDetailModal),
@@ -96,15 +117,21 @@ export default function HomePage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('study');
   const [selectedStudyDeckId, setSelectedStudyDeckId] = useState<string | null>(null);
   const [studyMode, setStudyMode] = useState<StudyMode>('due');
-  const [inspectingDeck, setInspectingDeck] = useState<Deck | null>(null);
+  const [inspectingDeckId, setInspectingDeckId] = useState<string | null>(null);
   const [streakDays, setStreakDays] = useState<number>(0);
   const [soundState, setSoundState] = useState<boolean>(true);
   const [lastSyncedTime, setLastSyncedTime] = useState<Date | null>(null);
   const [isAutoSyncing, setIsAutoSyncing] = useState<boolean>(false);
   const [hasSyncError, setHasSyncError] = useState<boolean>(false);
   const [syncToastMessage, setSyncToastMessage] = useState<string | null>(null);
+  const [undoableDeletedCard, setUndoableDeletedCard] = useState<Flashcard | null>(null);
   const [deckDirections, setDeckDirections] = useState<Record<string, CardDirection>>({});
   const [hydratedOwner, setHydratedOwner] = useState<string | null>(null);
+
+  const inspectingDeck = useMemo(
+    () => (inspectingDeckId ? decks.find((d) => d.id === inspectingDeckId) ?? null : null),
+    [decks, inspectingDeckId]
+  );
 
   const userUid = user?.uid ?? null;
   const targetOwner = userUid ?? (isAuthLoading ? null : 'guest');
@@ -194,14 +221,19 @@ export default function HomePage() {
     []
   );
 
-  const showToast = useCallback((msg: string, durationMs = 2800) => {
-    setSyncToastMessage(msg);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => {
-      setSyncToastMessage(null);
-      toastTimerRef.current = null;
-    }, durationMs);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, durationMs = 2800, options?: { undoCard?: Flashcard | null }) => {
+      setSyncToastMessage(msg);
+      setUndoableDeletedCard(options?.undoCard ?? null);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => {
+        setSyncToastMessage(null);
+        setUndoableDeletedCard(null);
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
   // Derive effective streak from live daily review history and synced profile
   const effectiveStreak = user ? Math.max(profile?.streak ?? 0, streakDays) : streakDays;
@@ -855,7 +887,7 @@ export default function HomePage() {
             profile ||
             (await syncUserProfile(
               user.uid,
-              user.email || 'user@example.com',
+              user.email || '',
               user.displayName,
               user.photoURL
             ));
@@ -921,7 +953,7 @@ export default function HomePage() {
     setCards(nextCards);
     persistOwnerSnapshotSync(user?.uid, nextDecks, nextCards);
     if (selectedStudyDeckIdRef.current === deckId) handleSelectStudyDeck(null);
-    if (inspectingDeck?.id === deckId) setInspectingDeck(null);
+    if (inspectingDeckId === deckId) setInspectingDeckId(null);
 
     if (user) {
       const nextDirty = markDeckDeletedInState(
@@ -958,6 +990,7 @@ export default function HomePage() {
       const nextDirty = markCardDirtyInState(dirtyStateRef.current, cardId);
       scheduleDirtyFlush(user.uid, nextDirty);
     }
+    showToast('Card schedule reset to New', 2000);
   };
 
   const handleMakeCardDueToday = (cardId: string) => {
@@ -980,6 +1013,7 @@ export default function HomePage() {
       const nextDirty = markCardDirtyInState(dirtyStateRef.current, cardId);
       scheduleDirtyFlush(user.uid, nextDirty);
     }
+    showToast('Card scheduled for review today', 2000);
   };
 
   const handleAddCardToDeck = (newCard: Flashcard) => {
@@ -1038,8 +1072,32 @@ export default function HomePage() {
     }
     showToast(
       cardToDelete ? `Deleted "${cardToDelete.targetWord}"` : 'Card deleted',
-      2200
+      5000,
+      { undoCard: cardToDelete ?? null }
     );
+  };
+
+  const handleUndoDeleteCard = () => {
+    if (!undoableDeletedCard) return;
+    const restoredCard: Flashcard = {
+      ...undoableDeletedCard,
+      updatedAt: new Date().toISOString(),
+    };
+    const alreadyExists = cardsRef.current.some((c) => c.id === restoredCard.id);
+    if (!alreadyExists) {
+      const nextCards = sortCardsSequentially(
+        [...cardsRef.current, restoredCard],
+        decksRef.current
+      );
+      cardsRef.current = nextCards;
+      setCards(nextCards);
+      persistOwnerSnapshotSync(user?.uid, undefined, nextCards);
+      if (user) {
+        const nextDirty = markCardDirtyInState(dirtyStateRef.current, restoredCard.id);
+        scheduleDirtyFlush(user.uid, nextDirty);
+      }
+    }
+    showToast(`Restored "${restoredCard.targetWord}"`, 2000);
   };
 
   const getDeckDirection = (deckId: string | null): CardDirection => {
@@ -1085,10 +1143,24 @@ export default function HomePage() {
 
       {/* Quiet Toast Feedback Indicator */}
       {syncToastMessage && (
-        <div className="fixed top-[4.25rem] right-4 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-900/95 dark:bg-zinc-100 text-white dark:text-zinc-900 backdrop-blur-md text-xs font-medium shadow-lg border border-white/10 dark:border-zinc-200">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600 shrink-0" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[4.25rem] right-4 z-50 animate-in fade-in slide-in-from-top-2 duration-150"
+        >
+          <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-zinc-900/95 dark:bg-[#18181B]/95 text-white dark:text-zinc-100 backdrop-blur-md text-xs font-medium shadow-lg border border-white/10 dark:border-white/[0.12]">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>{syncToastMessage}</span>
+            {undoableDeletedCard && (
+              <button
+                id="undo-delete-card-btn"
+                type="button"
+                onClick={handleUndoDeleteCard}
+                className="ml-1 px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-blue-300 font-semibold transition-colors cursor-pointer"
+              >
+                Undo
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1123,7 +1195,7 @@ export default function HomePage() {
             onSelectDeckToStudy={(deckId, dir) => handleSelectDeckToStudy(deckId, dir)}
             onNavigateToImport={() => handleTabChange('import')}
             onDeleteDeck={handleDeleteDeck}
-            onInspectDeck={setInspectingDeck}
+            onInspectDeck={(deck) => setInspectingDeckId(deck.id)}
             currentStreak={effectiveStreak}
             userId={user?.uid}
           />
@@ -1164,9 +1236,9 @@ export default function HomePage() {
           )}
           cardDirection={getDeckDirection(inspectingDeck.id)}
           onChangeCardDirection={(dir) => handleSetDeckDirection(inspectingDeck.id, dir)}
-          onClose={() => setInspectingDeck(null)}
+          onClose={() => setInspectingDeckId(null)}
           onStudyDeck={(deckId, dir) => {
-            setInspectingDeck(null);
+            setInspectingDeckId(null);
             handleSelectDeckToStudy(deckId, dir);
           }}
           onAddCardToDeck={handleAddCardToDeck}

@@ -5,6 +5,8 @@ import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/aut
 import { auth, googleProvider, testConnection } from './firebase';
 import { UserProfile } from './types';
 import { subscribeToUserProfile, syncUserProfile } from './firestore-sync';
+import { clearUserLocalData } from './local-privacy';
+import { clearClientTtsCache } from './audio';
 
 interface AuthContextType {
   user: User | null;
@@ -44,7 +46,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // Initialize profile in Firestore if not present
               const userProf = await syncUserProfile(
                 currentUser.uid,
-                currentUser.email || 'user@example.com',
+                currentUser.email || '',
                 currentUser.displayName,
                 currentUser.photoURL
               );
@@ -92,7 +94,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (result.user) {
         const prof = await syncUserProfile(
           result.user.uid,
-          result.user.email || 'user@example.com',
+          result.user.email || '',
           result.user.displayName,
           result.user.photoURL
         );
@@ -109,8 +111,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOutUser = async () => {
     setIsSyncing(true);
+    const signingOutUid = user?.uid ?? auth.currentUser?.uid ?? null;
     try {
       await signOut(auth);
+      clearClientTtsCache();
+      if (signingOutUid) {
+        clearUserLocalData(signingOutUid);
+      }
       setProfile(null);
       setUser(null);
     } catch (err) {

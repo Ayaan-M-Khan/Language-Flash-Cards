@@ -473,49 +473,122 @@ PEDAGOGICAL & ENRICHMENT RULES:
   };
 }
 
-export async function POST(req: NextRequest) {
-  let body: any = null;
-  try {
-    body = await req.json();
-    const { words, deckTitle, targetLanguage } = (body || {}) as {
-      words: TableRowInput[];
-      deckTitle?: string;
-      targetLanguage?: string;
-    };
+const MAX_WORDS_PER_REQUEST = 200;
+const MAX_CONCURRENT_BATCHES = 4;
 
-    if (!words || !Array.isArray(words) || words.length === 0) {
+function sanitizeTextField(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+function sanitizeInputWords(rawWords: unknown[]): TableRowInput[] {
+  const sanitized: TableRowInput[] = [];
+  for (const item of rawWords) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const english = sanitizeTextField(row.english, 500);
+    const targetWord = sanitizeTextField(row.targetWord, 500);
+    if (!english || !targetWord) continue;
+    sanitized.push({
+      english,
+      targetWord,
+      phonetic: sanitizeTextField(row.phonetic, 200) || undefined,
+      partOfSpeech: sanitizeTextField(row.partOfSpeech, 50) || undefined,
+      category: sanitizeTextField(row.category, 100) || undefined,
+      notes: sanitizeTextField(row.notes, 1000) || undefined,
+    });
+  }
+  return sanitized;
+}
+
+async function runWithConcurrencyLimit<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  };
+
+  const poolSize = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: poolSize }, () => runWorker()));
+  return results;
+}
+
+export async function POST(req: NextRequest) {
+  let sanitizedWords: TableRowInput[] = [];
+  let safeDeckTitle: string | undefined;
+  let safeTargetLanguage: string | undefined;
+
+  try {
+    const body = (await req.json().catch(() => null)) as {
+      words?: unknown;
+      deckTitle?: unknown;
+      targetLanguage?: unknown;
+    } | null;
+
+    if (!body || typeof body !== 'object' || !Array.isArray(body.words)) {
       return NextResponse.json({ error: 'No words provided' }, { status: 400 });
     }
 
+    if (body.words.length > MAX_WORDS_PER_REQUEST) {
+      return NextResponse.json(
+        {
+          error: `A maximum of ${MAX_WORDS_PER_REQUEST} words can be AI-enriched per request.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    sanitizedWords = sanitizeInputWords(body.words);
+    if (sanitizedWords.length === 0) {
+      return NextResponse.json(
+        { error: 'Please provide at least one valid English and target word pair.' },
+        { status: 400 }
+      );
+    }
+
+    safeDeckTitle = sanitizeTextField(body.deckTitle, 120) || undefined;
+    safeTargetLanguage = sanitizeTextField(body.targetLanguage, 50) || undefined;
+
     const ai = getAiClient();
-    const langInfo = inferLanguageDetails(words, targetLanguage);
+    const langInfo = inferLanguageDetails(sanitizedWords, safeTargetLanguage);
 
     // Fallback if no API key is provided: return local smart deck with ALL items enriched
     if (!ai) {
-      return NextResponse.json(generateLocalSmartDeck(words, deckTitle, targetLanguage));
+      return NextResponse.json(
+        generateLocalSmartDeck(sanitizedWords, safeDeckTitle, safeTargetLanguage),
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
-    // BATCHING / CHUNKING LOGIC: Process cards in chunks of 16 (optimal token efficiency & throughput)
+    // BATCHING / CHUNKING LOGIC: Process cards in chunks of 16 with bounded concurrency
     const CHUNK_SIZE = 16;
     const chunks: TableRowInput[][] = [];
-    for (let i = 0; i < words.length; i += CHUNK_SIZE) {
-      chunks.push(words.slice(i, i + CHUNK_SIZE));
+    for (let i = 0; i < sanitizedWords.length; i += CHUNK_SIZE) {
+      chunks.push(sanitizedWords.slice(i, i + CHUNK_SIZE));
     }
 
-    // Execute chunk enrichment with Promise.all
-    const batchPromises = chunks.map((chunk, idx) =>
-      processBatchWithModel(
-        ai,
-        chunk,
-        idx,
-        chunks.length,
-        targetLanguage || langInfo.language,
-        idx === 0,
-        deckTitle
-      )
+    const batchResults = await runWithConcurrencyLimit(
+      chunks,
+      MAX_CONCURRENT_BATCHES,
+      (chunk, idx) =>
+        processBatchWithModel(
+          ai,
+          chunk,
+          idx,
+          chunks.length,
+          safeTargetLanguage || langInfo.language,
+          idx === 0,
+          safeDeckTitle
+        )
     );
-
-    const batchResults = await Promise.all(batchPromises);
 
     // Collect all enriched cards
     const allEnrichedCards: any[] = [];
@@ -524,7 +597,7 @@ export async function POST(req: NextRequest) {
     });
 
     // FINAL INTEGRITY CHECK: Ensure output card array matches input words length exactly
-    const verifiedCards = words.map((orig, idx) => {
+    const verifiedCards = sanitizedWords.map((orig, idx) => {
       const found =
         allEnrichedCards[idx] ||
         allEnrichedCards.find(
@@ -548,30 +621,35 @@ export async function POST(req: NextRequest) {
     });
 
     const firstMeta = batchResults[0]?.meta;
-    const cleanLanguage = firstMeta?.detectedLanguage || langInfo.language;
+    const cleanLanguage = sanitizeTextField(firstMeta?.detectedLanguage, 50) || langInfo.language;
 
-    return NextResponse.json({
-      fallback: false,
-      detectedLanguage: cleanLanguage,
-      languageCode: firstMeta?.languageCode || langInfo.languageCode,
-      deckTitle:
-        firstMeta?.deckTitle ||
-        deckTitle?.trim() ||
-        `${cleanLanguage} Core: Essential Fluency & Vocab`,
-      deckDescription:
-        firstMeta?.deckDescription ||
-        `High-yield spaced repetition deck with ${verifiedCards.length} vocabulary words enriched with pronunciation, grammatical nuance, and authentic example sentences.`,
-      color: firstMeta?.color || langInfo.color,
-      icon: firstMeta?.icon || langInfo.icon,
-      cards: verifiedCards,
-    });
+    return NextResponse.json(
+      {
+        fallback: false,
+        detectedLanguage: cleanLanguage,
+        languageCode: sanitizeTextField(firstMeta?.languageCode, 20) || langInfo.languageCode,
+        deckTitle:
+          sanitizeTextField(firstMeta?.deckTitle, 120) ||
+          safeDeckTitle ||
+          `${cleanLanguage} Core: Essential Fluency & Vocab`,
+        deckDescription:
+          sanitizeTextField(firstMeta?.deckDescription, 500) ||
+          `High-yield spaced repetition deck with ${verifiedCards.length} vocabulary words enriched with pronunciation, grammatical nuance, and authentic example sentences.`,
+        color: sanitizeTextField(firstMeta?.color, 30) || langInfo.color,
+        icon: sanitizeTextField(firstMeta?.icon, 50) || langInfo.icon,
+        cards: verifiedCards,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: unknown) {
     const errMsg = error instanceof Error ? error.message : String(error);
     console.warn('Handling request error with local smart fallback:', errMsg.slice(0, 100));
-    // Safe graceful return with ALL words retained so user is never blocked
-    const fallbackWords = Array.isArray(body?.words) ? body.words : [];
+    if (sanitizedWords.length === 0) {
+      return NextResponse.json({ error: 'Unable to process request.' }, { status: 400 });
+    }
     return NextResponse.json(
-      generateLocalSmartDeck(fallbackWords, body?.deckTitle, body?.targetLanguage)
+      generateLocalSmartDeck(sanitizedWords, safeDeckTitle, safeTargetLanguage),
+      { headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

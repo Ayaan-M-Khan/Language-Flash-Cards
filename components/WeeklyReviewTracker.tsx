@@ -255,7 +255,7 @@ export const WeeklyReviewTracker: React.FC<WeeklyReviewTrackerProps> = ({
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               {user ? (
                 <span className="truncate">
-                  Synced · {profile?.displayName || user.displayName || user.email}
+                  Synced · {profile?.displayName || user.displayName || 'Cloud account'}
                 </span>
               ) : (
                 <button

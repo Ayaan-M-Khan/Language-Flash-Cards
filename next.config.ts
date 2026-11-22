@@ -25,15 +25,9 @@ export default function config(phase: string): NextConfig {
       '@firebase/logger',
       '@google/genai',
     ],
-    // Allow access to remote images
+    // Allow access to remote images (Google account avatars only)
     images: {
       remotePatterns: [
-        {
-          protocol: 'https',
-          hostname: 'picsum.photos',
-          port: '',
-          pathname: '/**',
-        },
         {
           protocol: 'https',
           hostname: '*.googleusercontent.com',
@@ -41,6 +35,27 @@ export default function config(phase: string): NextConfig {
           pathname: '/**',
         },
       ],
+    },
+    async headers() {
+      return [
+        {
+          source: '/(.*)',
+          headers: [
+            {
+              key: 'Referrer-Policy',
+              value: 'strict-origin-when-cross-origin',
+            },
+            {
+              key: 'X-Content-Type-Options',
+              value: 'nosniff',
+            },
+            {
+              key: 'Permissions-Policy',
+              value: 'camera=(), microphone=(), geolocation=()',
+            },
+          ],
+        },
+      ];
     },
     experimental: {
       devtoolSegmentExplorer: false,

@@ -77,6 +77,15 @@ function isRiffWav(buf: Buffer): boolean {
   );
 }
 
+const MAX_RAW_TEXT_LENGTH = 1000;
+const MAX_HINT_CODE_LENGTH = 32;
+const MAX_HINT_LANG_LENGTH = 60;
+
+function sanitizeLanguageStyleLabel(raw: string): string {
+  const cleaned = raw.replace(/[^A-Za-z0-9 ()-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return cleaned || 'target language';
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => null)) as {
@@ -85,9 +94,19 @@ export async function POST(req: NextRequest) {
       language?: unknown;
     } | null;
 
-    const rawText = typeof body?.text === 'string' ? body.text.trim() : '';
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+    }
+
+    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
     if (!rawText) {
       return NextResponse.json({ error: 'Text is required for speech synthesis.' }, { status: 400 });
+    }
+    if (rawText.length > MAX_RAW_TEXT_LENGTH) {
+      return NextResponse.json(
+        { error: `Text exceeds maximum length of ${MAX_RAW_TEXT_LENGTH} characters.` },
+        { status: 400 }
+      );
     }
 
     const speakableText = extractSpeakableText(rawText).slice(0, 280);
@@ -95,10 +114,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No speakable text provided.' }, { status: 400 });
     }
 
-    const hintCode = typeof body?.languageCode === 'string' ? body.languageCode : undefined;
-    const hintLang = typeof body?.language === 'string' ? body.language : undefined;
+    const hintCode =
+      typeof body.languageCode === 'string'
+        ? body.languageCode.trim().slice(0, MAX_HINT_CODE_LENGTH)
+        : undefined;
+    const hintLang =
+      typeof body.language === 'string'
+        ? body.language.trim().slice(0, MAX_HINT_LANG_LENGTH)
+        : undefined;
     const targetLang = resolveSpeechLanguageCode(hintCode, speakableText, hintLang);
-    const languageName = getLanguageDisplayName(targetLang, hintLang);
+    const languageName = sanitizeLanguageStyleLabel(getLanguageDisplayName(targetLang, hintLang));
 
     const cacheKey = `${targetLang}::${speakableText}`;
     const cached = getCachedAudio(cacheKey);
@@ -107,7 +132,8 @@ export async function POST(req: NextRequest) {
         status: 200,
         headers: {
           'Content-Type': cached.mimeType,
-          'Cache-Control': 'public, max-age=86400',
+          'Cache-Control': 'private, max-age=3600',
+          Vary: 'Origin',
           'X-TTS-Cache': 'HIT',
           'X-TTS-Lang': targetLang,
         },
@@ -177,7 +203,8 @@ export async function POST(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': mimeType,
-        'Cache-Control': 'public, max-age=86400',
+        'Cache-Control': 'private, max-age=3600',
+        Vary: 'Origin',
         'X-TTS-Cache': 'MISS',
         'X-TTS-Lang': targetLang,
       },

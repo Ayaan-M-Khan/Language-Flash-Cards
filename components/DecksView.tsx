@@ -15,7 +15,7 @@ import {
 import { CardDirection, Deck, Flashcard } from '@/lib/types';
 import { isCardDue } from '@/lib/srs';
 import { computeDeckMasteryScore } from '@/lib/mastery-analytics';
-import { exportDeckCardsToCsv } from '@/lib/csv';
+import { exportDeckCardsToCsv, exportDeckCardsToTsv } from '@/lib/csv';
 import { playHapticFeedback } from '@/lib/audio';
 import { WeeklyReviewTracker } from './WeeklyReviewTracker';
 import { DeckMasteryChart } from './DeckMasteryChart';
@@ -107,24 +107,8 @@ export const DecksView: React.FC<DecksViewProps> = ({
   const handleExportDeck = (deck: Deck) => {
     playHapticFeedback('tap');
     const deckCards = cards.filter((c) => c.deckId === deck.id);
-    const tsvContent =
-      'English\tTarget Word\tCategory\tPhonetic\n' +
-      deckCards
-        .map(
-          (c) =>
-            `${c.english}\t${c.targetWord}\t${c.category || ''}\t${c.phonetic || ''}`
-        )
-        .join('\n');
-
-    const blob = new Blob([tsvContent], { type: 'text/tab-separated-values;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `${deck.title.toLowerCase().replace(/\s+/g, '-')}-vocab.tsv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 150);
+    if (deckCards.length === 0) return;
+    exportDeckCardsToTsv(deck, deckCards);
     setActiveMenuId(null);
   };
 

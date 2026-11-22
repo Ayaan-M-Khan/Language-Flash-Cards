@@ -1,7 +1,21 @@
 import { Deck, Flashcard } from './types';
 
+const FORMULA_TRIGGER_RE = /^[\t\r ]*[=+\-@]|^[\t\r]/;
+
 /**
- * Escapes a single cell value according to RFC 4180 CSV rules.
+ * Neutralizes spreadsheet formula prefixes (=, +, -, @, leading tab/CR) on exported text cells
+ * so downloaded CSV/TSV files cannot trigger unintended formula evaluation in Excel or Sheets.
+ */
+export function neutralizeSpreadsheetFormula(value: string): string {
+  if (!value) return '';
+  if (FORMULA_TRIGGER_RE.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+/**
+ * Escapes a single cell value according to RFC 4180 CSV rules with formula-injection protection.
  * Wraps values containing commas, double quotes, or line breaks in double quotes,
  * and escapes internal double quotes by doubling them.
  */
@@ -12,29 +26,57 @@ export function escapeCsvCell(
     return '';
   }
 
-  const str = String(value);
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  const raw = typeof value === 'string' ? neutralizeSpreadsheetFormula(value) : String(value);
+  if (/[",\r\n]/.test(raw)) {
+    return `"${raw.replace(/"/g, '""')}"`;
   }
-  return str;
+  return raw;
 }
 
 /**
- * Produces a filesystem-safe slug for exported CSV backup filenames.
+ * Escapes a single cell for TSV export by flattening embedded tabs/newlines and neutralizing formulas.
  */
-export function buildDeckCsvFilename(deckTitle: string, now: Date = new Date()): string {
+export function escapeTsvCell(
+  value: string | number | boolean | null | undefined
+): string {
+  if (value === null || value === undefined) {
+    return '';
+  }
+
+  const flattened = String(value).replace(/[\t\r\n]+/g, ' ').trim();
+  return typeof value === 'string' ? neutralizeSpreadsheetFormula(flattened) : flattened;
+}
+
+/**
+ * Produces a filesystem-safe slug for exported backup filenames.
+ */
+export function buildDeckSlug(deckTitle: string): string {
   const slug = deckTitle
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-  const safeSlug = slug || 'vocabulary-deck';
+  return slug || 'vocabulary-deck';
+}
+
+/**
+ * Produces a filesystem-safe slug for exported CSV backup filenames.
+ */
+export function buildDeckCsvFilename(deckTitle: string, now: Date = new Date()): string {
+  const safeSlug = buildDeckSlug(deckTitle);
   const yyyy = now.getFullYear();
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const dd = String(now.getDate()).padStart(2, '0');
 
   return `${safeSlug}-backup-${yyyy}-${mm}-${dd}.csv`;
+}
+
+/**
+ * Produces a filesystem-safe filename for exported TSV vocabulary tables.
+ */
+export function buildDeckTsvFilename(deckTitle: string): string {
+  return `${buildDeckSlug(deckTitle)}-vocab.tsv`;
 }
 
 export const DECK_CSV_HEADERS = [
@@ -88,16 +130,23 @@ export function buildDeckCsvContent(deck: Deck, deckCards: Flashcard[]): string 
 }
 
 /**
- * Triggers a local browser download of the deck's cards as a .csv backup file.
+ * Serializes a deck's flashcards into a sanitized UTF-8 TSV table for quick spreadsheet pasting.
  */
-export function exportDeckCardsToCsv(
-  deck: Deck,
-  deckCards: Flashcard[]
-): { filename: string; rowCount: number } {
-  const csvContent = buildDeckCsvContent(deck, deckCards);
-  const filename = buildDeckCsvFilename(deck.title);
+export function buildDeckTsvContent(deckCards: Flashcard[]): string {
+  const header = ['English', 'Target Word', 'Category', 'Phonetic'].join('\t');
+  const rows = deckCards.map((card) =>
+    [
+      escapeTsvCell(card.english),
+      escapeTsvCell(card.targetWord),
+      escapeTsvCell(card.category || ''),
+      escapeTsvCell(card.phonetic || ''),
+    ].join('\t')
+  );
+  return [header, ...rows].join('\n');
+}
 
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+function triggerFileDownload(content: string, mimeType: string, filename: string): void {
+  const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
 
   const link = document.createElement('a');
@@ -113,6 +162,30 @@ export function exportDeckCardsToCsv(
   setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 150);
+}
 
+/**
+ * Triggers a local browser download of the deck's cards as a .csv backup file.
+ */
+export function exportDeckCardsToCsv(
+  deck: Deck,
+  deckCards: Flashcard[]
+): { filename: string; rowCount: number } {
+  const csvContent = buildDeckCsvContent(deck, deckCards);
+  const filename = buildDeckCsvFilename(deck.title);
+  triggerFileDownload(csvContent, 'text/csv;charset=utf-8;', filename);
+  return { filename, rowCount: deckCards.length };
+}
+
+/**
+ * Triggers a local browser download of the deck's cards as a sanitized .tsv table.
+ */
+export function exportDeckCardsToTsv(
+  deck: Deck,
+  deckCards: Flashcard[]
+): { filename: string; rowCount: number } {
+  const tsvContent = buildDeckTsvContent(deckCards);
+  const filename = buildDeckTsvFilename(deck.title);
+  triggerFileDownload(tsvContent, 'text/tab-separated-values;charset=utf-8;', filename);
   return { filename, rowCount: deckCards.length };
 }

@@ -83,7 +83,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
     );
   }
 
-  const userInitials = (user.displayName || user.email || 'U').slice(0, 2).toUpperCase();
+  const userInitials = (user.displayName || 'Account').slice(0, 2).toUpperCase();
 
   return (
     <div className="relative" ref={menuRef}>
@@ -95,7 +95,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
           setIsOpen(!isOpen);
         }}
         className="flex items-center gap-1.5 sm:gap-2 h-8 pl-1 pr-2 sm:pr-2.5 rounded-lg bg-white dark:bg-[#18181B] border border-zinc-200/80 dark:border-white/[0.1] hover:border-zinc-300 dark:hover:border-white/[0.18] active:scale-[0.98] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-        title={`Account: ${user.email} (Cloud Synced)`}
+        title="Account & cloud sync"
       >
         {user.photoURL ? (
           <Image
@@ -119,7 +119,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
             <CloudCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           )}
           <span className="hidden sm:inline text-xs font-medium text-zinc-700 dark:text-zinc-300 max-w-[110px] truncate">
-            {user.displayName?.split(' ')[0] || user.email?.split('@')[0]}
+            {user.displayName?.split(' ')[0] || 'Account'}
           </span>
         </div>
       </button>

@@ -169,6 +169,15 @@ export function stopSpeaking(): void {
 }
 
 /**
+ * Clears in-memory cached pronunciation clips and stops any active playback (e.g. on sign-out).
+ */
+export function clearClientTtsCache(): void {
+  stopSpeaking();
+  ttsBufferCache.clear();
+  ttsInFlight.clear();
+}
+
+/**
  * Loads browser SpeechSynthesis voices, waiting briefly for async `voiceschanged` on initial page load.
  */
 function loadBrowserVoices(timeoutMs = 250): Promise<SpeechSynthesisVoice[]> {

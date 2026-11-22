@@ -92,7 +92,12 @@ service cloud.firestore {
         data.easeFactor is number && data.easeFactor >= 1.0 &&
         data.dueDate is string && data.dueDate.size() <= 40 &&
         (!('lastReviewedAt' in data) || (data.lastReviewedAt is string && data.lastReviewedAt.size() <= 40)) &&
-        (!('exampleSentence' in data) || (data.exampleSentence is map)) &&
+        (!('exampleSentence' in data) || (
+          data.exampleSentence is map &&
+          data.exampleSentence.keys().hasOnly(['target', 'english']) &&
+          (!('target' in data.exampleSentence) || (data.exampleSentence.target is string && data.exampleSentence.target.size() <= 500)) &&
+          (!('english' in data.exampleSentence) || (data.exampleSentence.english is string && data.exampleSentence.english.size() <= 500))
+        )) &&
         (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 40)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
     }
@@ -121,14 +126,14 @@ service cloud.firestore {
         data.keys().hasOnly(['userId', 'totalReviews', 'dailyReviews', 'updatedAt']) &&
         data.userId is string && data.userId.size() <= 128 && data.userId == userId &&
         data.totalReviews is number && data.totalReviews >= 0 &&
-        data.dailyReviews is map &&
+        data.dailyReviews is map && data.dailyReviews.size() <= 730 &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
     }
 
     // User profile document
     match /users/{userId} {
       allow get: if isOwner(userId);
-      allow list: if isOwner(userId);
+      allow list: if false;
       allow create: if isOwner(userId) && isValidUserProfile(incoming(), userId);
       allow update: if isOwner(userId) && isValidUserProfile(incoming(), userId) &&
         incoming().userId == existing().userId &&

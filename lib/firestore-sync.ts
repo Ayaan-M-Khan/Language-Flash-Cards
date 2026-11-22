@@ -100,15 +100,16 @@ export async function syncUserProfile(
     }
 
     const nowIso = new Date().toISOString();
+    const safeEmail = (userEmail || '').trim().slice(0, 200);
     const safeDisplayName = (
       displayName ||
-      userEmail.split('@')[0] ||
+      (safeEmail ? safeEmail.split('@')[0] : '') ||
       'Language Learner'
     ).slice(0, 100);
 
     const firestoreDoc: Record<string, unknown> = {
       userId,
-      email: (userEmail || 'user@example.com').slice(0, 200),
+      email: safeEmail,
       displayName: safeDisplayName,
       streak: Math.max(0, initialStreak),
       totalReviews: 0,
@@ -212,8 +213,13 @@ export async function saveDeckAndCardsToFirestore(
         dueDate: card.dueDate,
         createdAt: new Date().toISOString(),
       };
-      if (card.lastReviewedAt) cardPayload.lastReviewedAt = card.lastReviewedAt;
-      if (card.exampleSentence) cardPayload.exampleSentence = card.exampleSentence;
+      if (card.lastReviewedAt) cardPayload.lastReviewedAt = card.lastReviewedAt.slice(0, 40);
+      if (card.exampleSentence?.target?.trim()) {
+        cardPayload.exampleSentence = {
+          target: card.exampleSentence.target.slice(0, 500),
+          english: (card.exampleSentence.english || '').slice(0, 500),
+        };
+      }
       initialBatch.set(cardRef, cardPayload);
     }
     await initialBatch.commit();
@@ -242,8 +248,13 @@ export async function saveDeckAndCardsToFirestore(
           dueDate: card.dueDate,
           createdAt: new Date().toISOString(),
         };
-        if (card.lastReviewedAt) cardPayload.lastReviewedAt = card.lastReviewedAt;
-        if (card.exampleSentence) cardPayload.exampleSentence = card.exampleSentence;
+        if (card.lastReviewedAt) cardPayload.lastReviewedAt = card.lastReviewedAt.slice(0, 40);
+        if (card.exampleSentence?.target?.trim()) {
+          cardPayload.exampleSentence = {
+            target: card.exampleSentence.target.slice(0, 500),
+            english: (card.exampleSentence.english || '').slice(0, 500),
+          };
+        }
         chunkBatch.set(cardRef, cardPayload);
       }
       await chunkBatch.commit();
@@ -654,8 +665,13 @@ export async function saveCardToFirestore(
       dueDate: card.dueDate,
       createdAt: new Date().toISOString(),
     };
-    if (card.lastReviewedAt) payload.lastReviewedAt = card.lastReviewedAt;
-    if (card.exampleSentence) payload.exampleSentence = card.exampleSentence;
+    if (card.lastReviewedAt) payload.lastReviewedAt = card.lastReviewedAt.slice(0, 40);
+    if (card.exampleSentence?.target?.trim()) {
+      payload.exampleSentence = {
+        target: card.exampleSentence.target.slice(0, 500),
+        english: (card.exampleSentence.english || '').slice(0, 500),
+      };
+    }
     await setDoc(cardRef, payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);

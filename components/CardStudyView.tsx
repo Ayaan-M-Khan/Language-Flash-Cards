@@ -69,8 +69,17 @@ export const CardStudyView: React.FC<CardStudyViewProps> = ({
   const speakSeqRef = useRef(0);
   const [localStudyMode, setLocalStudyMode] = useState<'due' | 'sequential'>('due');
   const [justShuffled, setJustShuffled] = useState(false);
+  const shuffleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [localDirection, setLocalDirection] = useState<CardDirection>('target-first');
   const [editingCard, setEditingCard] = useState<FlashcardType | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (shuffleTimerRef.current) {
+        clearTimeout(shuffleTimerRef.current);
+      }
+    };
+  }, []);
 
   const studyMode = controlledStudyMode ?? localStudyMode;
   const setStudyMode = useCallback(
@@ -272,7 +281,11 @@ export const CardStudyView: React.FC<CardStudyViewProps> = ({
     playHapticFeedback('tap');
     shuffleQueue();
     setJustShuffled(true);
-    setTimeout(() => setJustShuffled(false), 1200);
+    if (shuffleTimerRef.current) clearTimeout(shuffleTimerRef.current);
+    shuffleTimerRef.current = setTimeout(() => {
+      setJustShuffled(false);
+      shuffleTimerRef.current = null;
+    }, 1200);
   }, [cardsRemaining, isProcessing, shuffleQueue]);
 
   // Open edit modal for current card
@@ -304,11 +317,17 @@ export const CardStudyView: React.FC<CardStudyViewProps> = ({
   // Capture-phase keyboard listener prevents focused <button> elements from double-firing on Enter/Space
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Suspend all study shortcuts while editing modal is open
+      // Suspend all study shortcuts while editing modal or any dialog overlay is open
       if (editingCard) return;
+      if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) {
+        return;
+      }
 
       const target = e.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
         return;
       }
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isProcessing) return;
