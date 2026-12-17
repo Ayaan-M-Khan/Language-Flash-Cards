@@ -1,8 +1,8 @@
 # Language Flash Cards
 
-The project version is in [package.json](package.json).
-
 A study app for turning vocabulary lists into flashcard decks and reviewing them on a spaced-repetition schedule. It includes deck editing, progress tracking, and optional account features.
+
+[Source release v0.1.1](https://github.com/Ayaan-M-Khan/Language-Flash-Cards/releases/tag/v0.1.1) · [Package metadata](package.json)
 
 ## Run locally
 
