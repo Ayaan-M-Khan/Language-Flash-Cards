@@ -8,7 +8,7 @@ Run from the root unless noted. These worked when this file was written, except 
 
 | What | Command | Notes |
 |---|---|---|
-| Install | `npm install --no-package-lock` | `npm ci` fails; see below |
+| Install | `npm ci` |  |
 | Run | `npm run dev` | `http://localhost:3000` |
 | Tests | `npx tsx --test lib/*.test.ts` | There is no `test` script, and `tsx` is downloaded |
 | Lint | `npm run lint` | Fails today; see below |
@@ -27,7 +27,6 @@ Run from the root unless noted. These worked when this file was written, except 
 
 ## Rules
 
-- `npm ci`, which the README gives, fails because `package-lock.json` lacks other platforms' optional packages. Fix the lock file in a change of its own.
 - Lint reports one existing error, setState inside an effect. Don't add more.
 - Run the tests after any change in `lib/`.
 - Read `security_spec.md` before changing `firestore.rules`. Deploying rules changes the live database, so ask first.
